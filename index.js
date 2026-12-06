@@ -28,7 +28,7 @@ const marker="servereditor-pencil";
 function patchText(args,result){
 if(!active||!storage.editMode||!R.isValidElement(result))return result;
 const p=args[1]||{},t=args[0];
-if(p.testID===marker||!(t===N.Text||/^(Text|LegacyText|TextPrimitive)$/.test(t?.displayName||t?.name||"")))return result;
+if(result.props?.testID===marker||p.testID===marker||!(t===N.Text||/^(Text|LegacyText|TextPrimitive)$/.test(t?.displayName||t?.name||"")))return result;
 const name=p.children??args[2];if(typeof name!=="string"||!name.trim())return result;
 const gid=selected?.getGuildId?.();if(!gid)return result;
 const g=guilds?.getGuild?.(gid);
@@ -63,13 +63,8 @@ return h(R.Fragment,null,result,h(N.View,{style:{alignItems:"center",paddingVert
 }));
 }catch(e){v.logger?.warn?.("Local sidebar unavailable: "+name,e);}
 }
-patches.push(v.patcher.before("openLazy",sheets,args=>{
-if(!active||!Object.keys(storage.sandboxServers||{}).length)return;
-const key=String(args[1]||"").toLowerCase(),original=args[0];
-if(key==="servereditor-local-workspace"||!/guild|server/.test(key)||/delete|report|permission|invite|settings/.test(key)||!original||typeof original.then!=="function")return;
-args[0]=Promise.resolve(original).then(mod=>{const Component=mod?.default;if(!Component)return mod;return {...mod,default:function LocalWorkspaceSheet(p){const [open,S]=R.useState(false);return h(R.Fragment,null,h(Component,p),h(N.Pressable,{onPress:()=>S(x=>!x),style:{padding:12}},h(N.Text,{style:{color:"#aab4ff"}},"Локальні сервери")),open?h(Workspace):null);}};});
-}));
 }
+
 const validImage=x=>typeof x==="string"&&(/^https:\/\//i.test(x)||/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(x)&&x.length<2000000);
 function chooseImage(field,done){
 const N=v.metro.common.ReactNative;
