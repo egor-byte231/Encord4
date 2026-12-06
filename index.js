@@ -2,7 +2,12 @@
 const v=vendetta, storage=v.plugin.storage, patches=[];
 const find=n=>v.metro.findByStoreName(n);
 const guilds=find("GuildStore"), channels=find("ChannelStore"), selected=find("SelectedGuildStore");
-const clone=(obj,edit)=>obj&&edit?Object.assign(Object.create(Object.getPrototypeOf(obj)),obj,edit):obj;
+const cache=new WeakMap();
+const clone=(obj,edit)=>{if(!obj||!edit||typeof obj!=="object")return obj;const key=JSON.stringify(edit),old=cache.get(obj);if(old?.key===key)return old.value;const value=Object.assign(Object.create(Object.getPrototypeOf(obj)),obj,edit);cache.set(obj,{key,value});return value;};
+function refresh(){for(const st of [guilds,channels,roles,members,messages,counts])try{st?.emitChange?.();}catch(e){}}
+function openInline(gid,kind,target,field,title){if(!storage.editMode)return;const R=v.metro.common.React,N=v.metro.common.ReactNative;const alerts=v.ui?.alerts;if(!alerts?.showConfirmationAlert)return;let value="";alerts.showConfirmationAlert({title,content:R.createElement(N.TextInput,{placeholder:"New local value",placeholderTextColor:"#888",onChangeText:x=>value=x,style:{color:"#ddd",padding:12}}),confirmText:"Save",cancelText:"Cancel",onConfirm:()=>{if(!value.trim())return;if(kind==="guild")storage.guilds={...storage.guilds,[gid]:{...storage.guilds?.[gid],[field]:value.trim()}};else storage.channels={...storage.channels,[gid]:{...storage.channels?.[gid],[target]:{...storage.channels?.[gid]?.[target],[field]:value.trim()}}};refresh();}});}
+function installInline(){const api=v.metro.findByProps("registerCommand");if(!api?.registerCommand)return;try{const dispose=api.registerCommand({name:"serveredit",description:"Open local server editor",options:[],execute:()=>{const gid=selected?.getGuildId?.();if(gid&&storage.editMode)openInline(gid,"guild",gid,"name","Local server name");}});if(typeof dispose==="function")patches.push(dispose);}catch(e){}}
+
 const guild=g=>clone(g,storage.guilds?.[g?.id]);
 const counts=find("GuildMemberCountStore");
 const roles=find("GuildRoleStore")||guilds;
@@ -13,8 +18,8 @@ const channel=c=>clone(c,storage.channels?.[c?.guild_id]?.[c?.id]);
 function hook(store,key,fn){if(typeof store?.[key]==="function") patches.push(v.patcher.after(key,store,(_,r)=>fn(r)));}
 function map(r,fn){if(!r||typeof r!=="object")return r;return Array.isArray(r)?r.map(fn):Object.fromEntries(Object.entries(r).map(([k,x])=>[k,fn(x)]));}
 return {
-onLoad(){if(typeof counts?.getMemberCount==="function")patches.push(v.patcher.after("getMemberCount",counts,(args,r)=>storage.guilds?.[args[0]]?.memberCount??r));if(typeof counts?.getOnlineCount==="function")patches.push(v.patcher.after("getOnlineCount",counts,(args,r)=>storage.guilds?.[args[0]]?.onlineCount??r));if(typeof messages?.getMessage==="function")patches.push(v.patcher.after("getMessage",messages,(args,r)=>{const c=channels?.getChannel?.(args[0]);return c?.guild_id?clone(r,storage.messages?.[c.guild_id]?.[args[0]]?.[args[1]]):r;}));if(typeof members?.getMember==="function")patches.push(v.patcher.after("getMember",members,(args,r)=>clone(r,storage.members?.[args[0]]?.[args[1]])));hook(guilds,"getGuild",guild);hook(guilds,"getGuilds",r=>map(r,guild));hook(channels,"getChannel",channel);if(typeof roles?.getRoles==="function")patches.push(v.patcher.after("getRoles",roles,(args,r)=>map(r,x=>role(x,args[0]))));},
-onUnload(){while(patches.length){try{patches.pop()();}catch(e){}} },
+onLoad(){installInline();if(typeof counts?.getMemberCount==="function")patches.push(v.patcher.after("getMemberCount",counts,(args,r)=>storage.guilds?.[args[0]]?.memberCount??r));if(typeof counts?.getOnlineCount==="function")patches.push(v.patcher.after("getOnlineCount",counts,(args,r)=>storage.guilds?.[args[0]]?.onlineCount??r));if(typeof messages?.getMessage==="function")patches.push(v.patcher.after("getMessage",messages,(args,r)=>{const c=channels?.getChannel?.(args[0]);return c?.guild_id?clone(r,storage.messages?.[c.guild_id]?.[args[0]]?.[args[1]]):r;}));if(typeof members?.getMember==="function")patches.push(v.patcher.after("getMember",members,(args,r)=>clone(r,storage.members?.[args[0]]?.[args[1]])));hook(guilds,"getGuild",guild);hook(guilds,"getGuilds",r=>map(r,guild));hook(channels,"getChannel",channel);if(typeof roles?.getRoles==="function")patches.push(v.patcher.after("getRoles",roles,(args,r)=>map(r,x=>role(x,args[0]))));},
+onUnload(){while(patches.length){try{patches.pop()();}catch(e){}}refresh(); },
 settings(){
 const R=v.metro.common.React,N=v.metro.common.ReactNative,h=R.createElement;
 const [id,setId]=R.useState(selected?.getGuildId?.()||"");
@@ -46,7 +51,7 @@ else if(mode==="message")storage.messages={...storage.messages,[id]:{...storage.
 else if(mode==="member")storage.members={...storage.members,[id]:{...storage.members?.[id],[uid]:edit}};
 else if(mode==="role")storage.roles={...storage.roles,[id]:{...storage.roles?.[id],[rid]:edit}};
 else storage.channels={...storage.channels,[id]:{...storage.channels?.[id],[cid]:edit}};
-N.Alert.alert("Saved locally","Reopen the server or restart the app.");
+refresh();N.Alert.alert("Saved locally","Reopen the server or restart the app.");
 };
 const all=Object.values(guilds?.getGuilds?.()||{}).filter(g=>g?.id);
 return h(N.ScrollView,{style:{padding:12}},label("ServerEditor Advanced • LOCAL PREVIEW"),btn(editing?"Edit mode: ON":"Edit mode: OFF",()=>{storage.editMode=!editing;setEditing(!editing);}),btn("Clear ALL local changes",()=>N.Alert.alert("Clear all?","All server overrides and fictional servers will be deleted.",[{text:"Cancel"},{text:"Clear",style:"destructive",onPress:()=>{for(const k of ["guilds","channels","roles","members","messages","sandbox","sandboxMembers","sandboxServers","sandboxChat"])storage[k]={};setDraft({});setCd({});setRd({});setMd({});setMsg({});bump(x=>x+1);}}])),label("Choose server"),...all.map(g=>btn((g.id===id?"✓ ":"")+g.name,()=>setId(g.id))),label("Server ID"),h(N.TextInput,{value:id,onChangeText:setId,style:{color:"#eee",padding:10}}),btn("Server settings",()=>setMode("guild")),btn("Channel settings",()=>setMode("channel")),btn("Role settings",()=>setMode("role")),btn("Member settings",()=>setMode("member")),btn("Message settings",()=>setMode("message")),btn("Sandbox channels",()=>setMode("sandbox")),btn("Sandbox members",()=>setMode("sandboxMembers")),btn("Sandbox servers",()=>setMode("sandboxServers")),btn("Sandbox chat",()=>setMode("sandboxChat")),
