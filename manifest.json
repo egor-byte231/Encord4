@@ -1,6 +1,6 @@
 {
   "name": "ServerEditor Advanced",
-  "description": "Experimental local server appearance editor",
+  "description": "Experimental local server editor and isolated fictional server sandbox",
   "authors": [
     {
       "name": "Encord4",
@@ -10,5 +10,6 @@
   "main": "index.js",
   "vendetta": {
     "icon": "ic_settings_24px"
-  }
+  },
+  "hash": "0.11.0-alpha"
 }
