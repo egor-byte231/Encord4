@@ -48,19 +48,27 @@ return R.createElement(R.Fragment,null,R.createElement(Component,p),active&&stor
 // Optional inline controls: only patch explicitly identified component exports.
 function installPencils(){
 const R=v.metro.common.React,N=v.metro.common.ReactNative;
-if(typeof v.metro.findByName!=="function")return;
-for(const [name,kind] of [["GuildHeader","guild"],["ChannelListItem","channel"],["ChannelItem","channel"],["MemberListItem","member"],["RoleListItem","role"],["MessageRow","message"]]){
-try{
-const mod=v.metro.findByName(name,false);
-if(!mod||typeof mod.default!=="function")continue;
-patches.push(v.patcher.after("default",mod,(args,result)=>{
-if(!active||!storage.editMode||!R.isValidElement(result))return result;
-const p=args[0]||{},c=p.channel||channels?.getChannel?.(p.channelId||p.message?.channel_id),gid=p.guild?.id||p.guildId||c?.guild_id;const target=kind==="guild"?gid:kind==="channel"?c?.id:kind==="member"?(p.user?.id||p.member?.userId||p.userId):kind==="role"?p.role?.id:p.message?.id;const field=kind==="member"?"nick":kind==="message"?"content":"name";
-if(!gid||!target||!guilds?.getGuild?.(gid)||kind==="message"&&!c?.id)return result;
-return R.createElement(N.View,{style:{flexDirection:"row",alignItems:"center"}},R.createElement(N.View,{style:{flex:1}},result),R.createElement(N.Pressable,{accessibilityLabel:"Локально редагувати назву",onPress:()=>openInline(gid,kind,target,field,"Локальне редагування",c?.id),style:{padding:8}},R.createElement(N.Text,{style:{color:"#aab4ff",fontSize:18}},"✎")));
-}));
-}catch(e){v.logger?.warn?.("ServerEditor optional component "+name,e);}
+const seen=new WeakSet();
+function decorate(type,props,result){
+if(!active||!storage.editMode||!R.isValidElement(result)||!props)return result;
+const c=props.channel||channels?.getChannel?.(props.channelId||props.message?.channel_id);
+const g=props.guild||guilds?.getGuild?.(props.guildId);
+const name=String(type?.displayName||type?.name||"");
+let kind,target,gid,field;
+if(c?.id&&c.guild_id&&/channel|category|thread/i.test(name)){kind="channel";target=c.id;gid=c.guild_id;field="name";}
+else if(g?.id&&/guild.*header|server.*header/i.test(name)){kind="guild";target=gid=g.id;field="name";}
+else if(props.user?.id&&props.guildId&&/member/i.test(name)){kind="member";target=props.user.id;gid=props.guildId;field="nick";}
+else return result;
+if(seen.has(result))return result;
+const out=R.createElement(N.View,{style:{flexDirection:"row",alignItems:"center"}},R.createElement(N.View,{style:{flex:1,minWidth:0}},result),R.createElement(N.Pressable,{accessibilityLabel:"Локально редагувати",onPress:()=>openInline(gid,kind,target,field,"Локальне редагування"),style:{paddingHorizontal:10,paddingVertical:6}},R.createElement(N.Text,{style:{color:"#aab4ff",fontSize:17}},"✎")));
+seen.add(out);return out;
 }
+for(const name of ["GuildHeader","GuildChannelListHeader","GuildChannelHeader","ServerHeader","ChannelListItem","ChannelItem","GuildChannelListItem","ChannelRow","CategoryRow","ThreadRow","MemberListItem","GuildMemberListItem"]){
+try{const mod=v.metro.findByName?.(name,false);if(!mod)continue;for(const key of Object.keys(mod)){const fn=mod[key];if(typeof fn==="function"&&(key==="default"||key===name||fn.name===name))patches.push(v.patcher.after(key,mod,(args,result)=>decorate(fn,args[0],result)));else if(fn&&typeof fn.type==="function"&&fn.type.name===name)patches.push(v.patcher.after("type",fn,(args,result)=>decorate({name},args[0],result)));}}catch(e){}
+}
+const wrappers=new WeakMap();
+function wrap(type){if(typeof type!=="function"||type.prototype?.isReactComponent)return type;const name=String(type.displayName||type.name||"");if(!/guild.*header|server.*header|channel.*(?:item|row)|category.*(?:item|row)|thread.*(?:item|row)|member.*(?:item|row)/i.test(name))return type;if(!wrappers.has(type)){const W=function ServerEditorRow(p){return decorate(type,p,R.createElement(type,p));};wrappers.set(type,W);}return wrappers.get(type);}
+for(const [mod,keys] of [[R,["createElement"]],[v.metro.findByProps?.("jsx","jsxs"),["jsx","jsxs"]]])if(mod)for(const key of keys)try{if(typeof mod[key]==="function")patches.push(v.patcher.before(key,mod,args=>{if(active&&storage.editMode)args[0]=wrap(args[0]);}));}catch(e){}
 }
 function installLocalWorkspace(){
 const R=v.metro.common.React,N=v.metro.common.ReactNative,h=R.createElement;
@@ -160,7 +168,7 @@ const channel=c=>clone(c,storage.channels?.[c?.guild_id]?.[c?.id]);
 function hook(store,key,fn){if(typeof store?.[key]==="function") patches.push(v.patcher.after(key,store,(_,r)=>fn(r)));}
 function map(r,fn){if(!r||typeof r!=="object")return r;return Array.isArray(r)?r.map(fn):Object.fromEntries(Object.entries(r).map(([k,x])=>[k,fn(x)]));}
 return {
-onLoad(){active=true;try{installLocalWorkspace();}catch(e){v.logger?.warn?.('Local workspace unavailable',e);}try{installImages();}catch(e){}try{installPencils();}catch(e){}try{installInline();}catch(e){v.logger?.warn?.("ServerEditor contextual controls unavailable",e);}if(typeof counts?.getMemberCount==="function")patches.push(v.patcher.after("getMemberCount",counts,(args,r)=>storage.guilds?.[args[0]]?.memberCount??r));if(typeof counts?.getOnlineCount==="function")patches.push(v.patcher.after("getOnlineCount",counts,(args,r)=>storage.guilds?.[args[0]]?.onlineCount??r));if(typeof messages?.getMessage==="function")patches.push(v.patcher.after("getMessage",messages,(args,r)=>{const c=channels?.getChannel?.(args[0]);return c?.guild_id?clone(r,storage.messages?.[c.guild_id]?.[args[0]]?.[args[1]]):r;}));if(typeof members?.getMember==="function")patches.push(v.patcher.after("getMember",members,(args,r)=>clone(r,storage.members?.[args[0]]?.[args[1]])));hook(guilds,"getGuild",guild);hook(guilds,"getGuilds",r=>map(r,guild));hook(channels,"getChannel",channel);hook(channels,"getMutableGuildChannelsForGuild",r=>map(r,channel));if(typeof roles?.getRoles==="function")patches.push(v.patcher.after("getRoles",roles,(args,r)=>map(r,x=>role(x,args[0]))));},
+onLoad(){active=true;try{installLocalWorkspace();}catch(e){v.logger?.warn?.('Local workspace unavailable',e);}try{installImages();}catch(e){}try{installPencils();}catch(e){}if(typeof counts?.getMemberCount==="function")patches.push(v.patcher.after("getMemberCount",counts,(args,r)=>storage.guilds?.[args[0]]?.memberCount??r));if(typeof counts?.getOnlineCount==="function")patches.push(v.patcher.after("getOnlineCount",counts,(args,r)=>storage.guilds?.[args[0]]?.onlineCount??r));if(typeof messages?.getMessage==="function")patches.push(v.patcher.after("getMessage",messages,(args,r)=>{const c=channels?.getChannel?.(args[0]);return c?.guild_id?clone(r,storage.messages?.[c.guild_id]?.[args[0]]?.[args[1]]):r;}));if(typeof members?.getMember==="function")patches.push(v.patcher.after("getMember",members,(args,r)=>clone(r,storage.members?.[args[0]]?.[args[1]])));hook(guilds,"getGuild",guild);hook(guilds,"getGuilds",r=>map(r,guild));hook(channels,"getChannel",channel);hook(channels,"getMutableGuildChannelsForGuild",r=>map(r,channel));if(typeof roles?.getRoles==="function")patches.push(v.patcher.after("getRoles",roles,(args,r)=>map(r,x=>role(x,args[0]))));},
 onUnload(){active=false;while(patches.length){try{patches.pop()();}catch(e){}}refresh(); },
 settings(){
 const R=v.metro.common.React,N=v.metro.common.ReactNative,h=R.createElement;
