@@ -17,7 +17,7 @@ let value=field==="color"&&typeof current?.color==="number"?current.color.toStri
 alerts.showConfirmationAlert({title,content:R.createElement(N.TextInput,{defaultValue:value,multiline:kind==="message",placeholder:"Оригінальне значення",placeholderTextColor:"#888",onChangeText:x=>value=x,style:{color:"#ddd",padding:12}}),confirmText:"Зберегти",cancelText:"Скасувати",onConfirm:()=>{
 if(!active||!storage.editMode)return;
 const edit={...current};const raw=kind==="message"?value:value.trim();
-if(!raw)delete edit[field];else if(["memberCount","onlineCount","premiumSubscriberCount","premiumTier","position"].includes(field)){const n=Number(raw);if(!/^\d+$/.test(raw)||!Number.isSafeInteger(n)||(field==="premiumTier"&&n>3))return N.Alert.alert("Некоректне число");edit[field]=n;}else if(field==="color"){if(!/^#?[0-9a-f]{6}$/i.test(raw))return N.Alert.alert("Введіть HEX колір");edit[field]=parseInt(raw.replace("#",""),16);}else edit[field]=raw;
+if(!raw)delete edit[field];else if(["memberCount","onlineCount","premiumSubscriberCount","premiumTier","position"].includes(field)){const n=Number(raw);if(!/^\d+$/.test(raw)||!Number.isSafeInteger(n)||(field==="premiumTier"&&n>3))return N.Alert.alert("Некоректне число");edit[field]=n;}else if(field==="color"){if(!/^#?[0-9a-f]{6}$/i.test(raw))return N.Alert.alert("Введіть HEX колір");edit[field]=parseInt(raw.replace("#",""),16);}else if(["iconUrl","bannerUrl"].includes(field)){if(!/^https:\/\//i.test(raw))return N.Alert.alert("Потрібне HTTPS-посилання");edit[field]=raw;}else edit[field]=raw;
 if(edit.onlineCount!=null&&edit.memberCount!=null&&edit.onlineCount>edit.memberCount)return N.Alert.alert("Онлайн не може перевищувати кількість учасників");
 if(kind==="message")storage.messages={...storage.messages,[gid]:{...storage.messages?.[gid],[channelId]:{...storage.messages?.[gid]?.[channelId],[target]:edit}}};else if(kind==="guild")storage[bucket]={...storage[bucket],[gid]:edit};else storage[bucket]={...storage[bucket],[gid]:{...storage[bucket]?.[gid],[target]:edit}};refresh();
 }});
@@ -38,7 +38,7 @@ args[0]=Promise.resolve(original).then(mod=>{
 const Component=mod?.default;if(!Component)return mod;
 return {...mod,default:function LocalEditorSheet(p){
 const kind=mid&&c&&/message/.test(key)?"message":rid&&/role/.test(key)?"role":uid&&/member|user/.test(key)?"member":c?"channel":"guild",target=kind==="message"?mid:kind==="role"?rid:kind==="member"?uid:c?.id||gid;
-const fields=kind==="message"?[["content","Текст повідомлення (локально)"]]:kind==="role"?[["name","Назва ролі"],["color","Колір ролі (HEX)"]]:kind==="member"?[["nick","Нікнейм учасника"]]:c?[["name","Назва каналу"],["topic","Опис каналу"],["position","Позиція"]]:[["name","Назва сервера"],["description","Опис"],["memberCount","Учасники"],["onlineCount","Онлайн"],["premiumSubscriberCount","Бусти"],["premiumTier","Рівень бустів"],["icon","Хеш аватарки"],["banner","Хеш банера"]];
+const fields=kind==="message"?[["content","Текст повідомлення (локально)"]]:kind==="role"?[["name","Назва ролі"],["color","Колір ролі (HEX)"]]:kind==="member"?[["nick","Нікнейм учасника"]]:c?[["name","Назва каналу"],["topic","Опис каналу"],["position","Позиція"]]:[["name","Назва сервера"],["description","Опис"],["memberCount","Учасники"],["onlineCount","Онлайн"],["premiumSubscriberCount","Бусти"],["premiumTier","Рівень бустів"],["icon","Хеш аватарки"],["banner","Хеш банера"],["iconUrl","HTTPS URL аватарки"],["bannerUrl","HTTPS URL банера"]];
 return R.createElement(R.Fragment,null,R.createElement(Component,p),active&&storage.editMode?R.createElement(N.View,{style:{padding:12,backgroundColor:"#303136"}},R.createElement(N.Text,{style:{color:"#bbb"}},"ServerEditor • локальний перегляд"),...fields.map(([field,title])=>R.createElement(N.Pressable,{key:field,style:{padding:10},onPress:()=>{sheets.hideActionSheet?.();setTimeout(()=>openInline(gid,kind,target,field,title,c?.id),350);}},R.createElement(N.Text,{style:{color:"#aab4ff"}},"✎ "+title)))):null);
 }};
 });
@@ -62,7 +62,20 @@ return R.createElement(N.View,{style:{flexDirection:"row",alignItems:"center"}},
 }catch(e){v.logger?.warn?.("ServerEditor optional component "+name,e);}
 }
 }
-const guild=g=>clone(g,storage.guilds?.[g?.id]);
+function installImages(){
+const R=v.metro.common.React;
+const mod=v.metro.findByProps("getGuildIconURL","getGuildBannerURL");
+if(!mod)return;
+for(const [method,field] of [["getGuildIconURL","iconUrl"],["getGuildBannerURL","bannerUrl"]]){
+if(typeof mod[method]!=="function")continue;
+patches.push(v.patcher.after(method,mod,(args,result)=>{
+const p=args[0],id=typeof p==="object"?(p?.guildId||p?.id||p?.guild?.id):p;
+const url=storage.guilds?.[id]?.[field];
+return active&&typeof url==="string"&&/^https:\/\//i.test(url)?url:result;
+}));
+}
+}
+const guild=g=>{const edit=storage.guilds?.[g?.id];if(!edit)return g;const {iconUrl,bannerUrl,...rest}=edit;return clone(g,rest);};
 const counts=find("GuildMemberCountStore");
 const roles=find("GuildRoleStore")||guilds;
 const members=find("GuildMemberStore");
@@ -72,7 +85,7 @@ const channel=c=>clone(c,storage.channels?.[c?.guild_id]?.[c?.id]);
 function hook(store,key,fn){if(typeof store?.[key]==="function") patches.push(v.patcher.after(key,store,(_,r)=>fn(r)));}
 function map(r,fn){if(!r||typeof r!=="object")return r;return Array.isArray(r)?r.map(fn):Object.fromEntries(Object.entries(r).map(([k,x])=>[k,fn(x)]));}
 return {
-onLoad(){active=true;try{installPencils();}catch(e){}try{installInline();}catch(e){v.logger?.warn?.("ServerEditor contextual controls unavailable",e);}if(typeof counts?.getMemberCount==="function")patches.push(v.patcher.after("getMemberCount",counts,(args,r)=>storage.guilds?.[args[0]]?.memberCount??r));if(typeof counts?.getOnlineCount==="function")patches.push(v.patcher.after("getOnlineCount",counts,(args,r)=>storage.guilds?.[args[0]]?.onlineCount??r));if(typeof messages?.getMessage==="function")patches.push(v.patcher.after("getMessage",messages,(args,r)=>{const c=channels?.getChannel?.(args[0]);return c?.guild_id?clone(r,storage.messages?.[c.guild_id]?.[args[0]]?.[args[1]]):r;}));if(typeof members?.getMember==="function")patches.push(v.patcher.after("getMember",members,(args,r)=>clone(r,storage.members?.[args[0]]?.[args[1]])));hook(guilds,"getGuild",guild);hook(guilds,"getGuilds",r=>map(r,guild));hook(channels,"getChannel",channel);hook(channels,"getMutableGuildChannelsForGuild",r=>map(r,channel));if(typeof roles?.getRoles==="function")patches.push(v.patcher.after("getRoles",roles,(args,r)=>map(r,x=>role(x,args[0]))));},
+onLoad(){active=true;try{installImages();}catch(e){}try{installPencils();}catch(e){}try{installInline();}catch(e){v.logger?.warn?.("ServerEditor contextual controls unavailable",e);}if(typeof counts?.getMemberCount==="function")patches.push(v.patcher.after("getMemberCount",counts,(args,r)=>storage.guilds?.[args[0]]?.memberCount??r));if(typeof counts?.getOnlineCount==="function")patches.push(v.patcher.after("getOnlineCount",counts,(args,r)=>storage.guilds?.[args[0]]?.onlineCount??r));if(typeof messages?.getMessage==="function")patches.push(v.patcher.after("getMessage",messages,(args,r)=>{const c=channels?.getChannel?.(args[0]);return c?.guild_id?clone(r,storage.messages?.[c.guild_id]?.[args[0]]?.[args[1]]):r;}));if(typeof members?.getMember==="function")patches.push(v.patcher.after("getMember",members,(args,r)=>clone(r,storage.members?.[args[0]]?.[args[1]])));hook(guilds,"getGuild",guild);hook(guilds,"getGuilds",r=>map(r,guild));hook(channels,"getChannel",channel);hook(channels,"getMutableGuildChannelsForGuild",r=>map(r,channel));if(typeof roles?.getRoles==="function")patches.push(v.patcher.after("getRoles",roles,(args,r)=>map(r,x=>role(x,args[0]))));},
 onUnload(){active=false;while(patches.length){try{patches.pop()();}catch(e){}}refresh(); },
 settings(){
 const R=v.metro.common.React,N=v.metro.common.ReactNative,h=R.createElement;
@@ -98,7 +111,7 @@ if(mode==="role"&&!Object.values(roles?.getRoles?.(id)||{}).some(r=>r?.id===rid)
 if(mode==="member"&&!members?.getMember?.(id,uid))return N.Alert.alert("Учасника немає в локальному кеші");
 if(mode==="message"&&(channels?.getChannel?.(cid)?.guild_id!==id||!messages?.getMessage?.(cid,mid)))return N.Alert.alert("Повідомлення немає в кеші сервера");
 const source=mode==="guild"?draft:mode==="role"?rd:mode==="member"?md:mode==="message"?msg:cd, edit={};
-for(const [k,val] of Object.entries(source)){if(val==="")continue;if(k==="color"){if(typeof val==="number"&&Number.isInteger(val)&&val>=0&&val<=16777215){edit[k]=val;continue;}if(!/^#?[0-9a-f]{6}$/i.test(val))return N.Alert.alert("Введіть шестизначний HEX-колір");edit[k]=parseInt(val.replace("#",""),16);}else if(["memberCount","onlineCount","premiumSubscriberCount","premiumTier","position"].includes(k)){const n=Number(val);if(!Number.isSafeInteger(n)||n<0||(k==="premiumTier"&&n>3))return N.Alert.alert("Invalid number: "+k);edit[k]=n;}else edit[k]=String(val);}
+for(const [k,val] of Object.entries(source)){if(val==="")continue;if(k==="color"){if(typeof val==="number"&&Number.isInteger(val)&&val>=0&&val<=16777215){edit[k]=val;continue;}if(!/^#?[0-9a-f]{6}$/i.test(val))return N.Alert.alert("Введіть шестизначний HEX-колір");edit[k]=parseInt(val.replace("#",""),16);}else if(["memberCount","onlineCount","premiumSubscriberCount","premiumTier","position"].includes(k)){const n=Number(val);if(!Number.isSafeInteger(n)||n<0||(k==="premiumTier"&&n>3))return N.Alert.alert("Invalid number: "+k);edit[k]=n;}else if(["iconUrl","bannerUrl"].includes(k)){if(!/^https:\/\//i.test(val))return N.Alert.alert("Потрібне HTTPS-посилання");edit[k]=String(val);}else edit[k]=String(val);}
 if(mode==="guild"&&edit.onlineCount!==undefined&&edit.memberCount!==undefined&&edit.onlineCount>edit.memberCount)return N.Alert.alert("Online count cannot exceed total members");
 if(mode==="guild")storage.guilds={...storage.guilds,[id]:edit};
 else if(mode==="message")storage.messages={...storage.messages,[id]:{...storage.messages?.[id],[cid]:{...storage.messages?.[id]?.[cid],[mid]:edit}}};
