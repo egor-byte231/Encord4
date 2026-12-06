@@ -25,26 +25,20 @@ if(kind==="message")storage.messages={...storage.messages,[gid]:{...storage.mess
 function installPencils(){
 const R=v.metro.common.React,N=v.metro.common.ReactNative,h=R.createElement;
 const marker="servereditor-pencil";
-function decorate(result,p){
-if(!active||!storage.editMode||!R.isValidElement(result)||!p||p.testID===marker)return result;
-const c=p.channel||p.item?.channel||p.channelRecord||channels?.getChannel?.(p.channelId);
-const gid=c?.guild_id||p.guild?.id||p.guildId;
-if(!gid||gid!==selected?.getGuildId?.())return result;
+function patchText(args,result){
+if(!active||!storage.editMode||!R.isValidElement(result))return result;
+const p=args[1]||{},t=args[0];
+if(p.testID===marker||!(t===N.Text||/^(Text|LegacyText|TextPrimitive)$/.test(t?.displayName||t?.name||"")))return result;
+const name=p.children??args[2];if(typeof name!=="string"||!name.trim())return result;
+const gid=selected?.getGuildId?.();if(!gid)return result;
 const g=guilds?.getGuild?.(gid);
-const target=c?.id||g?.id,kind=c?.id?"channel":"guild",name=c?.name||g?.name;
-if(!target||!name)return result;
-const kids=p.children;
-if(typeof kids!=="string"||kids!==name)return result;
-return h(N.View,{style:{flexDirection:"row",alignItems:"center",flexShrink:1}},result,h(N.Pressable,{testID:marker,accessibilityLabel:"Редагувати "+name,onPress:()=>openInline(gid,kind,target,"name","Редагувати назву"),style:{paddingHorizontal:8,paddingVertical:4}},h(N.Text,{style:{color:"#aab4ff",fontSize:16}},"✎")));
+const all=Object.values(channels?.getMutableGuildChannelsForGuild?.(gid)||{}).map(x=>x?.channel||x);
+const matches=all.filter(c=>c?.name===name);
+const c=matches.length===1?matches[0]:null;
+if(!c&&g?.name!==name)return result;
+return h(N.View,{testID:marker,style:{flexDirection:"row",alignItems:"center",flexShrink:1}},result,h(N.Pressable,{testID:marker,accessibilityLabel:"Редагувати "+name,onPress:()=>openInline(gid,c?"channel":"guild",c?.id||gid,"name","Редагувати назву"),style:{paddingHorizontal:8,paddingVertical:4}},h(N.Text,{testID:marker,style:{color:"#aab4ff",fontSize:16}},"✎")));
 }
-const wrapped=new WeakMap();
-function wrap(type){
-if(typeof type!=="function"||type.prototype?.isReactComponent)return type;
-if(wrapped.has(type))return wrapped.get(type);
-const W=function ServerEditorRow(p){const original=h(type,p);if(!active||!storage.editMode)return original;const c=p.channel||p.item?.channel||p.channelRecord;const g=p.guild;const gid=c?.guild_id||g?.id;const target=c?.id||g?.id;if(!gid||!target||gid!==selected?.getGuildId?.())return original;
-return h(N.View,{style:{flexDirection:"row",alignItems:"center"}},h(N.View,{style:{flex:1,minWidth:0}},original),h(N.Pressable,{testID:marker,onPress:()=>openInline(gid,c?"channel":"guild",target,"name","Редагувати назву"),style:{padding:8}},h(N.Text,{style:{color:"#aab4ff"}},"✎")));};wrapped.set(type,W);return W;
-}
-for(const [mod,keys] of [[R,["createElement"]],[v.metro.findByProps?.("jsx","jsxs"),["jsx","jsxs"]]])if(mod)for(const key of keys)try{if(typeof mod[key]==="function")patches.push(v.patcher.after(key,mod,(args,result)=>{const p=args[1],t=args[0];if(!active||!storage.editMode||!p||!R.isValidElement(result))return result;const c=p.channel||p.item?.channel||p.channelRecord;const n=String(t?.displayName||t?.name||"");if(c?.id&&/row|item|cell/i.test(n)&&typeof t==="function"&&!t.prototype?.isReactComponent)return {...result,type:wrap(t)};return decorate(result,p);}));}catch(e){v.logger?.warn?.("ServerEditor row hook",e);}
+for(const [mod,keys] of [[R,["createElement"]],[v.metro.findByProps?.("jsx","jsxs"),["jsx","jsxs"]]])if(mod)for(const key of keys)try{if(typeof mod[key]==="function")patches.push(v.patcher.after(key,mod,patchText));}catch(e){v.logger?.warn?.("ServerEditor text hook",e);}
 }
 function installLocalWorkspace(){
 const R=v.metro.common.React,N=v.metro.common.ReactNative,h=R.createElement;
@@ -144,7 +138,7 @@ const channel=c=>clone(c,storage.channels?.[c?.guild_id]?.[c?.id]);
 function hook(store,key,fn){if(typeof store?.[key]==="function") patches.push(v.patcher.after(key,store,(_,r)=>fn(r)));}
 function map(r,fn){if(!r||typeof r!=="object")return r;return Array.isArray(r)?r.map(fn):Object.fromEntries(Object.entries(r).map(([k,x])=>[k,fn(x)]));}
 return {
-onLoad(){active=true;try{installLocalWorkspace();}catch(e){v.logger?.warn?.('Local workspace unavailable',e);}try{installImages();}catch(e){}try{installPencils();}catch(e){}if(typeof counts?.getMemberCount==="function")patches.push(v.patcher.after("getMemberCount",counts,(args,r)=>storage.guilds?.[args[0]]?.memberCount??r));if(typeof counts?.getOnlineCount==="function")patches.push(v.patcher.after("getOnlineCount",counts,(args,r)=>storage.guilds?.[args[0]]?.onlineCount??r));if(typeof messages?.getMessage==="function")patches.push(v.patcher.after("getMessage",messages,(args,r)=>{const c=channels?.getChannel?.(args[0]);return c?.guild_id?clone(r,storage.messages?.[c.guild_id]?.[args[0]]?.[args[1]]):r;}));if(typeof members?.getMember==="function")patches.push(v.patcher.after("getMember",members,(args,r)=>clone(r,storage.members?.[args[0]]?.[args[1]])));hook(guilds,"getGuild",guild);hook(guilds,"getGuilds",r=>map(r,guild));hook(channels,"getChannel",channel);hook(channels,"getMutableGuildChannelsForGuild",r=>map(r,channel));if(typeof roles?.getRoles==="function")patches.push(v.patcher.after("getRoles",roles,(args,r)=>map(r,x=>role(x,args[0]))));},
+onLoad(){if(active)return;active=true;try{installLocalWorkspace();}catch(e){v.logger?.warn?.('Local workspace unavailable',e);}try{installImages();}catch(e){}try{installPencils();}catch(e){}if(typeof counts?.getMemberCount==="function")patches.push(v.patcher.after("getMemberCount",counts,(args,r)=>storage.guilds?.[args[0]]?.memberCount??r));if(typeof counts?.getOnlineCount==="function")patches.push(v.patcher.after("getOnlineCount",counts,(args,r)=>storage.guilds?.[args[0]]?.onlineCount??r));if(typeof messages?.getMessage==="function")patches.push(v.patcher.after("getMessage",messages,(args,r)=>{const c=channels?.getChannel?.(args[0]);return c?.guild_id?clone(r,storage.messages?.[c.guild_id]?.[args[0]]?.[args[1]]):r;}));if(typeof members?.getMember==="function")patches.push(v.patcher.after("getMember",members,(args,r)=>clone(r,storage.members?.[args[0]]?.[args[1]])));hook(guilds,"getGuild",guild);hook(guilds,"getGuilds",r=>map(r,guild));hook(channels,"getChannel",channel);hook(channels,"getMutableGuildChannelsForGuild",r=>map(r,channel));if(typeof roles?.getRoles==="function")patches.push(v.patcher.after("getRoles",roles,(args,r)=>map(r,x=>role(x,args[0]))));},
 onUnload(){active=false;while(patches.length){try{patches.pop()();}catch(e){}}refresh(); },
 settings(){
 const R=v.metro.common.React,N=v.metro.common.ReactNative,h=R.createElement;
