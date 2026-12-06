@@ -1,6 +1,6 @@
 {
   "name": "ServerEditor Advanced",
-  "description": "v1.0.7 — Local server editor",
+  "description": "v1.0.8 — Local server editor",
   "authors": [
     {
       "name": "Encord4",
@@ -11,5 +11,5 @@
   "vendetta": {
     "icon": "ic_settings_24px"
   },
-  "hash": "1.0.7"
+  "hash": "1.0.8"
 }
