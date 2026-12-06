@@ -6,7 +6,26 @@ const cache=new WeakMap();
 const clone=(obj,edit)=>{if(!obj||!edit||typeof obj!=="object")return obj;const key=JSON.stringify(edit),old=cache.get(obj);if(old?.key===key)return old.value;const value=Object.assign(Object.create(Object.getPrototypeOf(obj)),obj,edit);cache.set(obj,{key,value});return value;};
 function refresh(){for(const st of [guilds,channels,roles,members,messages,counts])try{st?.emitChange?.();}catch(e){}}
 function openInline(gid,kind,target,field,title){if(!storage.editMode)return;const R=v.metro.common.React,N=v.metro.common.ReactNative;const alerts=v.ui?.alerts;if(!alerts?.showConfirmationAlert)return;let value="";alerts.showConfirmationAlert({title,content:R.createElement(N.TextInput,{placeholder:"New local value",placeholderTextColor:"#888",onChangeText:x=>value=x,style:{color:"#ddd",padding:12}}),confirmText:"Save",cancelText:"Cancel",onConfirm:()=>{if(!value.trim())return;if(kind==="guild")storage.guilds={...storage.guilds,[gid]:{...storage.guilds?.[gid],[field]:value.trim()}};else storage.channels={...storage.channels,[gid]:{...storage.channels?.[gid],[target]:{...storage.channels?.[gid]?.[target],[field]:value.trim()}}};refresh();}});}
-function installInline(){const api=v.metro.findByProps("registerCommand");if(!api?.registerCommand)return;try{const dispose=api.registerCommand({name:"serveredit",description:"Open local server editor",options:[],execute:()=>{const gid=selected?.getGuildId?.();if(gid&&storage.editMode)openInline(gid,"guild",gid,"name","Local server name");}});if(typeof dispose==="function")patches.push(dispose);}catch(e){}}
+function installInline(){
+const R=v.metro.common.React,N=v.metro.common.ReactNative;
+const sheets=v.metro.findByProps("openLazy","hideActionSheet");
+if(!sheets?.openLazy)return;
+patches.push(v.patcher.before("openLazy",sheets,args=>{
+if(!storage.editMode)return;
+const props=args[2]||{},key=String(args[1]||"").toLowerCase();
+const c=props.channel||channels?.getChannel?.(props.channelId);
+const gid=props.guild?.id||props.guildId||c?.guild_id;
+if(!gid||!guilds?.getGuild?.(gid)||!(/guild|channel/.test(key)))return;
+const original=args[0];
+args[0]=Promise.resolve(original).then(mod=>{
+const Component=mod?.default;if(!Component)return mod;
+return {...mod,default:function LocalEditorSheet(p){
+const kind=c?"channel":"guild",target=c?.id||gid;
+return R.createElement(R.Fragment,null,R.createElement(Component,p),R.createElement(N.View,{style:{padding:12,backgroundColor:"#303136"}},R.createElement(N.Text,{style:{color:"#bbb"}},"ServerEditor • local preview"),R.createElement(N.Button,{title:"✎ Edit name",onPress:()=>{sheets.hideActionSheet?.();setTimeout(()=>openInline(gid,kind,target,"name","Local name"),350);}}),R.createElement(N.Button,{title:c?"✎ Edit topic":"✎ Edit description",onPress:()=>{sheets.hideActionSheet?.();setTimeout(()=>openInline(gid,kind,target,c?"topic":"description","Local description"),350);}})));
+}};
+});
+}));
+}
 
 const guild=g=>clone(g,storage.guilds?.[g?.id]);
 const counts=find("GuildMemberCountStore");
