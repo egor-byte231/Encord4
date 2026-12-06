@@ -45,6 +45,23 @@ return R.createElement(R.Fragment,null,R.createElement(Component,p),active&&stor
 }));
 }
 
+// Optional inline controls: only patch explicitly identified component exports.
+function installPencils(){
+const R=v.metro.common.React,N=v.metro.common.ReactNative;
+if(typeof v.metro.findByName!=="function")return;
+for(const [name,kind] of [["GuildHeader","guild"],["ChannelListItem","channel"],["ChannelItem","channel"]]){
+try{
+const mod=v.metro.findByName(name,false);
+if(!mod||typeof mod.default!=="function")continue;
+patches.push(v.patcher.after("default",mod,(args,result)=>{
+if(!active||!storage.editMode||!R.isValidElement(result))return result;
+const p=args[0]||{},c=p.channel||channels?.getChannel?.(p.channelId),gid=kind==="guild"?(p.guild?.id||p.guildId):c?.guild_id;
+if(!gid||!guilds?.getGuild?.(gid)||kind==="channel"&&!c?.id)return result;
+return R.createElement(N.View,{style:{flexDirection:"row",alignItems:"center"}},R.createElement(N.View,{style:{flex:1}},result),R.createElement(N.Pressable,{accessibilityLabel:"Локально редагувати назву",onPress:()=>openInline(gid,kind,kind==="guild"?gid:c.id,"name","Локальна назва"),style:{padding:8}},R.createElement(N.Text,{style:{color:"#aab4ff",fontSize:18}},"✎")));
+}));
+}catch(e){v.logger?.warn?.("ServerEditor optional component "+name,e);}
+}
+}
 const guild=g=>clone(g,storage.guilds?.[g?.id]);
 const counts=find("GuildMemberCountStore");
 const roles=find("GuildRoleStore")||guilds;
@@ -55,7 +72,7 @@ const channel=c=>clone(c,storage.channels?.[c?.guild_id]?.[c?.id]);
 function hook(store,key,fn){if(typeof store?.[key]==="function") patches.push(v.patcher.after(key,store,(_,r)=>fn(r)));}
 function map(r,fn){if(!r||typeof r!=="object")return r;return Array.isArray(r)?r.map(fn):Object.fromEntries(Object.entries(r).map(([k,x])=>[k,fn(x)]));}
 return {
-onLoad(){active=true;try{installInline();}catch(e){v.logger?.warn?.("ServerEditor contextual controls unavailable",e);}if(typeof counts?.getMemberCount==="function")patches.push(v.patcher.after("getMemberCount",counts,(args,r)=>storage.guilds?.[args[0]]?.memberCount??r));if(typeof counts?.getOnlineCount==="function")patches.push(v.patcher.after("getOnlineCount",counts,(args,r)=>storage.guilds?.[args[0]]?.onlineCount??r));if(typeof messages?.getMessage==="function")patches.push(v.patcher.after("getMessage",messages,(args,r)=>{const c=channels?.getChannel?.(args[0]);return c?.guild_id?clone(r,storage.messages?.[c.guild_id]?.[args[0]]?.[args[1]]):r;}));if(typeof members?.getMember==="function")patches.push(v.patcher.after("getMember",members,(args,r)=>clone(r,storage.members?.[args[0]]?.[args[1]])));hook(guilds,"getGuild",guild);hook(guilds,"getGuilds",r=>map(r,guild));hook(channels,"getChannel",channel);hook(channels,"getMutableGuildChannelsForGuild",r=>map(r,channel));if(typeof roles?.getRoles==="function")patches.push(v.patcher.after("getRoles",roles,(args,r)=>map(r,x=>role(x,args[0]))));},
+onLoad(){active=true;try{installPencils();}catch(e){}try{installInline();}catch(e){v.logger?.warn?.("ServerEditor contextual controls unavailable",e);}if(typeof counts?.getMemberCount==="function")patches.push(v.patcher.after("getMemberCount",counts,(args,r)=>storage.guilds?.[args[0]]?.memberCount??r));if(typeof counts?.getOnlineCount==="function")patches.push(v.patcher.after("getOnlineCount",counts,(args,r)=>storage.guilds?.[args[0]]?.onlineCount??r));if(typeof messages?.getMessage==="function")patches.push(v.patcher.after("getMessage",messages,(args,r)=>{const c=channels?.getChannel?.(args[0]);return c?.guild_id?clone(r,storage.messages?.[c.guild_id]?.[args[0]]?.[args[1]]):r;}));if(typeof members?.getMember==="function")patches.push(v.patcher.after("getMember",members,(args,r)=>clone(r,storage.members?.[args[0]]?.[args[1]])));hook(guilds,"getGuild",guild);hook(guilds,"getGuilds",r=>map(r,guild));hook(channels,"getChannel",channel);hook(channels,"getMutableGuildChannelsForGuild",r=>map(r,channel));if(typeof roles?.getRoles==="function")patches.push(v.patcher.after("getRoles",roles,(args,r)=>map(r,x=>role(x,args[0]))));},
 onUnload(){active=false;while(patches.length){try{patches.pop()();}catch(e){}}refresh(); },
 settings(){
 const R=v.metro.common.React,N=v.metro.common.ReactNative,h=R.createElement;
