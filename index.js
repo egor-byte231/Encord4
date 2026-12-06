@@ -62,6 +62,24 @@ return R.createElement(N.View,{style:{flexDirection:"row",alignItems:"center"}},
 }catch(e){v.logger?.warn?.("ServerEditor optional component "+name,e);}
 }
 }
+function installLocalWorkspace(){
+const R=v.metro.common.React,N=v.metro.common.ReactNative,h=R.createElement;
+const sheets=v.metro.findByProps("openLazy","hideActionSheet");
+if(!sheets?.openLazy)return;
+function Workspace(){
+const [gid,G]=R.useState(""),[cid,C]=R.useState(""),[author,A]=R.useState(""),[draft,D]=R.useState(""),[rev,B]=R.useState(0);
+const servers=storage.sandboxServers||{},cs=storage.sandbox?.[gid]||[],us=storage.sandboxMembers?.[gid]||[];
+const button=(t,fn)=>h(N.Pressable,{key:t,onPress:fn,style:{padding:10}},h(N.Text,{style:{color:"#aab4ff"}},t));
+const label=t=>h(N.Text,{style:{color:"#ddd",padding:6}},t);
+return h(N.ScrollView,{style:{maxHeight:500,backgroundColor:"#242529"},keyboardShouldPersistTaps:"handled"},label("ServerEditor • локальні сервери"),...Object.entries(servers).map(([id,g])=>button((gid===id?"✓ ":"")+g.name,()=>{G(id);C("");A("");})),gid? h(N.View,null,label("Канали"),...cs.map(c=>c.type==="category"?label(c.name):button((c.type==="voice"?"🔊 ":"# ")+c.name,()=>C(c.id))),label("Учасники"),...us.map(u=>button((author===u.id?"✓ ":"")+u.name+(u.bot?" [BOT]":"")+" • "+u.status,()=>A(u.id))),cid&&cs.find(c=>c.id===cid)?.type==="voice"?h(N.View,null,label("У голосовому каналі"),...us.filter(u=>u.voice===cid).map(u=>label(u.name)),...us.map(u=>button((u.voice===cid?"Від'єднати ":"Приєднати ")+u.name,()=>{storage.sandboxMembers={...storage.sandboxMembers,[gid]:us.map(x=>x.id===u.id?{...x,voice:x.voice===cid?null:cid}:x)};B(x=>x+1);}))):cid&&cs.find(c=>c.id===cid)?.type==="text"?h(N.View,null,...(storage.sandboxChat?.[gid]?.[cid]||[]).map(m=>label(m.author+": "+m.text)),h(N.TextInput,{value:draft,onChangeText:D,placeholder:"Локальне повідомлення",placeholderTextColor:"#888",style:{color:"#fff",padding:10}}),button("Надіслати локально",()=>{const u=us.find(x=>x.id===author);if(!u||!draft.trim())return;const a=storage.sandboxChat?.[gid]||{};storage.sandboxChat={...storage.sandboxChat,[gid]:{...a,[cid]:[...(a[cid]||[]),{id:"local-msg-"+Date.now(),author:u.name,text:draft.trim(),time:Date.now()}]}};D("");B(x=>x+1);})):null):null);
+}
+patches.push(v.patcher.before("openLazy",sheets,args=>{
+if(!active||!Object.keys(storage.sandboxServers||{}).length)return;
+const key=String(args[1]||"").toLowerCase(),original=args[0];
+if(!/guild|server/.test(key)||/delete|report|permission|invite|settings/.test(key)||!original||typeof original.then!=="function")return;
+args[0]=Promise.resolve(original).then(mod=>{const Component=mod?.default;if(!Component)return mod;return {...mod,default:function LocalWorkspaceSheet(p){const [open,S]=R.useState(false);return h(R.Fragment,null,h(Component,p),h(N.Pressable,{onPress:()=>S(x=>!x),style:{padding:12}},h(N.Text,{style:{color:"#aab4ff"}},"Локальні сервери")),open?h(Workspace):null);}};});
+}));
+}
 function installImages(){
 const R=v.metro.common.React;
 const mod=v.metro.findByProps("getGuildIconURL","getGuildBannerURL");
@@ -85,7 +103,7 @@ const channel=c=>clone(c,storage.channels?.[c?.guild_id]?.[c?.id]);
 function hook(store,key,fn){if(typeof store?.[key]==="function") patches.push(v.patcher.after(key,store,(_,r)=>fn(r)));}
 function map(r,fn){if(!r||typeof r!=="object")return r;return Array.isArray(r)?r.map(fn):Object.fromEntries(Object.entries(r).map(([k,x])=>[k,fn(x)]));}
 return {
-onLoad(){active=true;try{installImages();}catch(e){}try{installPencils();}catch(e){}try{installInline();}catch(e){v.logger?.warn?.("ServerEditor contextual controls unavailable",e);}if(typeof counts?.getMemberCount==="function")patches.push(v.patcher.after("getMemberCount",counts,(args,r)=>storage.guilds?.[args[0]]?.memberCount??r));if(typeof counts?.getOnlineCount==="function")patches.push(v.patcher.after("getOnlineCount",counts,(args,r)=>storage.guilds?.[args[0]]?.onlineCount??r));if(typeof messages?.getMessage==="function")patches.push(v.patcher.after("getMessage",messages,(args,r)=>{const c=channels?.getChannel?.(args[0]);return c?.guild_id?clone(r,storage.messages?.[c.guild_id]?.[args[0]]?.[args[1]]):r;}));if(typeof members?.getMember==="function")patches.push(v.patcher.after("getMember",members,(args,r)=>clone(r,storage.members?.[args[0]]?.[args[1]])));hook(guilds,"getGuild",guild);hook(guilds,"getGuilds",r=>map(r,guild));hook(channels,"getChannel",channel);hook(channels,"getMutableGuildChannelsForGuild",r=>map(r,channel));if(typeof roles?.getRoles==="function")patches.push(v.patcher.after("getRoles",roles,(args,r)=>map(r,x=>role(x,args[0]))));},
+onLoad(){active=true;try{installLocalWorkspace();}catch(e){v.logger?.warn?.('Local workspace unavailable',e);}try{installImages();}catch(e){}try{installPencils();}catch(e){}try{installInline();}catch(e){v.logger?.warn?.("ServerEditor contextual controls unavailable",e);}if(typeof counts?.getMemberCount==="function")patches.push(v.patcher.after("getMemberCount",counts,(args,r)=>storage.guilds?.[args[0]]?.memberCount??r));if(typeof counts?.getOnlineCount==="function")patches.push(v.patcher.after("getOnlineCount",counts,(args,r)=>storage.guilds?.[args[0]]?.onlineCount??r));if(typeof messages?.getMessage==="function")patches.push(v.patcher.after("getMessage",messages,(args,r)=>{const c=channels?.getChannel?.(args[0]);return c?.guild_id?clone(r,storage.messages?.[c.guild_id]?.[args[0]]?.[args[1]]):r;}));if(typeof members?.getMember==="function")patches.push(v.patcher.after("getMember",members,(args,r)=>clone(r,storage.members?.[args[0]]?.[args[1]])));hook(guilds,"getGuild",guild);hook(guilds,"getGuilds",r=>map(r,guild));hook(channels,"getChannel",channel);hook(channels,"getMutableGuildChannelsForGuild",r=>map(r,channel));if(typeof roles?.getRoles==="function")patches.push(v.patcher.after("getRoles",roles,(args,r)=>map(r,x=>role(x,args[0]))));},
 onUnload(){active=false;while(patches.length){try{patches.pop()();}catch(e){}}refresh(); },
 settings(){
 const R=v.metro.common.React,N=v.metro.common.ReactNative,h=R.createElement;
