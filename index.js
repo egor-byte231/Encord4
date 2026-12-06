@@ -73,10 +73,21 @@ const button=(t,fn)=>h(N.Pressable,{key:t,onPress:fn,style:{padding:10}},h(N.Tex
 const label=t=>h(N.Text,{style:{color:"#ddd",padding:6}},t);
 return h(N.ScrollView,{style:{maxHeight:500,backgroundColor:"#242529"},keyboardShouldPersistTaps:"handled"},label("ServerEditor • локальні сервери"),...Object.entries(servers).map(([id,g])=>button((gid===id?"✓ ":"")+g.name,()=>{G(id);C("");A("");})),gid? h(N.View,null,label("Канали"),...cs.map(c=>c.type==="category"?label(c.name):button((c.type==="voice"?"🔊 ":"# ")+c.name,()=>C(c.id))),label("Учасники"),...us.map(u=>button((author===u.id?"✓ ":"")+u.name+(u.bot?" [BOT]":"")+" • "+u.status,()=>A(u.id))),cid&&cs.find(c=>c.id===cid)?.type==="voice"?h(N.View,null,label("У голосовому каналі"),...us.filter(u=>u.voice===cid).map(u=>label(u.name)),...us.map(u=>button((u.voice===cid?"Від'єднати ":"Приєднати ")+u.name,()=>{storage.sandboxMembers={...storage.sandboxMembers,[gid]:us.map(x=>x.id===u.id?{...x,voice:x.voice===cid?null:cid}:x)};B(x=>x+1);}))):cid&&cs.find(c=>c.id===cid)?.type==="text"?h(N.View,null,...(storage.sandboxChat?.[gid]?.[cid]||[]).map(m=>label(m.author+": "+m.text)),h(N.TextInput,{value:draft,onChangeText:D,placeholder:"Локальне повідомлення",placeholderTextColor:"#888",style:{color:"#fff",padding:10}}),button("Надіслати локально",()=>{const u=us.find(x=>x.id===author);if(!u||!draft.trim())return;const a=storage.sandboxChat?.[gid]||{};storage.sandboxChat={...storage.sandboxChat,[gid]:{...a,[cid]:[...(a[cid]||[]),{id:"local-msg-"+Date.now(),author:u.name,text:draft.trim(),time:Date.now()}]}};D("");B(x=>x+1);})):null):null);
 }
+// Add a local-only launcher to compatible server-list components.
+for(const name of ["GuildList","GuildsList","GuildNavigation","ServerList"]){
+try{
+const mod=v.metro.findByName?.(name,false);
+if(!mod||typeof mod.default!=="function")continue;
+patches.push(v.patcher.after("default",mod,(_,result)=>{
+if(!active||!R.isValidElement(result)||!Object.keys(storage.sandboxServers||{}).length)return result;
+return h(R.Fragment,null,result,h(N.Pressable,{accessibilityLabel:"Локальні сервери",onPress:()=>{N.Alert.alert("Локальні сервери","Відкрити локальну панель?",[{text:"Скасувати"},{text:"Відкрити",onPress:()=>sheets.openLazy(Promise.resolve({default:Workspace}),"servereditor-local-workspace",{})}]);},style:{padding:8,alignItems:"center"}},h(N.Text,{style:{color:"#aab4ff",fontSize:20}},"✦")));
+}));
+}catch(e){v.logger?.warn?.("Local sidebar unavailable: "+name,e);}
+}
 patches.push(v.patcher.before("openLazy",sheets,args=>{
 if(!active||!Object.keys(storage.sandboxServers||{}).length)return;
 const key=String(args[1]||"").toLowerCase(),original=args[0];
-if(!/guild|server/.test(key)||/delete|report|permission|invite|settings/.test(key)||!original||typeof original.then!=="function")return;
+if(key==="servereditor-local-workspace"||!/guild|server/.test(key)||/delete|report|permission|invite|settings/.test(key)||!original||typeof original.then!=="function")return;
 args[0]=Promise.resolve(original).then(mod=>{const Component=mod?.default;if(!Component)return mod;return {...mod,default:function LocalWorkspaceSheet(p){const [open,S]=R.useState(false);return h(R.Fragment,null,h(Component,p),h(N.Pressable,{onPress:()=>S(x=>!x),style:{padding:12}},h(N.Text,{style:{color:"#aab4ff"}},"Локальні сервери")),open?h(Workspace):null);}};});
 }));
 }
