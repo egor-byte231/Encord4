@@ -5,12 +5,13 @@ const guilds=find("GuildStore"), channels=find("ChannelStore"), selected=find("S
 const clone=(obj,edit)=>obj&&edit?Object.assign(Object.create(Object.getPrototypeOf(obj)),obj,edit):obj;
 const guild=g=>clone(g,storage.guilds?.[g?.id]);
 const roles=find("GuildRoleStore")||guilds;
+const members=find("GuildMemberStore");
 const role=(r,id)=>clone(r,storage.roles?.[id]?.[r?.id]);
 const channel=c=>clone(c,storage.channels?.[c?.guild_id]?.[c?.id]);
 function hook(store,key,fn){if(typeof store?.[key]==="function") patches.push(v.patcher.after(key,store,(_,r)=>fn(r)));}
 function map(r,fn){if(!r||typeof r!=="object")return r;return Array.isArray(r)?r.map(fn):Object.fromEntries(Object.entries(r).map(([k,x])=>[k,fn(x)]));}
 return {
-onLoad(){hook(guilds,"getGuild",guild);hook(guilds,"getGuilds",r=>map(r,guild));hook(channels,"getChannel",channel);if(typeof roles?.getRoles==="function")patches.push(v.patcher.after("getRoles",roles,(args,r)=>map(r,x=>role(x,args[0]))));},
+onLoad(){if(typeof members?.getMember==="function")patches.push(v.patcher.after("getMember",members,(args,r)=>clone(r,storage.members?.[args[0]]?.[args[1]])));hook(guilds,"getGuild",guild);hook(guilds,"getGuilds",r=>map(r,guild));hook(channels,"getChannel",channel);if(typeof roles?.getRoles==="function")patches.push(v.patcher.after("getRoles",roles,(args,r)=>map(r,x=>role(x,args[0]))));},
 onUnload(){while(patches.length){try{patches.pop()();}catch(e){}} },
 settings(){
 const R=v.metro.common.React,N=v.metro.common.ReactNative,h=R.createElement;
@@ -19,6 +20,7 @@ const [cid,setCid]=R.useState("");
 const [draft,setDraft]=R.useState({});
 const [cd,setCd]=R.useState({});
 const [mode,setMode]=R.useState("guild");
+const [uid,setUid]=R.useState("");const [md,setMd]=R.useState({});R.useEffect(()=>setMd({...storage.members?.[id]?.[uid]}),[id,uid]);
 const [rid,setRid]=R.useState("");const [rd,setRd]=R.useState({});
 R.useEffect(()=>setRd({...storage.roles?.[id]?.[rid]}),[id,rid]);
 R.useEffect(()=>{setDraft({...storage.guilds?.[id]});setCid("");},[id]);
@@ -30,17 +32,19 @@ const save=()=>{
 if(!guilds?.getGuild?.(id))return N.Alert.alert("Select a valid server");
 if(mode==="channel"&&channels?.getChannel?.(cid)?.guild_id!==id)return N.Alert.alert("Channel does not belong to this server");
 if(mode==="role"&&!Object.values(roles?.getRoles?.(id)||{}).some(r=>r?.id===rid))return N.Alert.alert("Select a valid role");
-const source=mode==="guild"?draft:mode==="role"?rd:cd, edit={};
-for(const [k,val] of Object.entries(source)){if(val==="")continue;if(k==="color"){if(!/^#?[0-9a-f]{6}$/i.test(val))return N.Alert.alert("Use a six digit hex color");edit[k]=parseInt(val.replace("#",""),16);}else if(["memberCount","premiumSubscriberCount","premiumTier","position"].includes(k)){const n=Number(val);if(!Number.isSafeInteger(n)||n<0||(k==="premiumTier"&&n>3))return N.Alert.alert("Invalid number: "+k);edit[k]=n;}else edit[k]=String(val);}
+if(mode==="member"&&!members?.getMember?.(id,uid))return N.Alert.alert("Member not found in local cache");
+const source=mode==="guild"?draft:mode==="role"?rd:mode==="member"?md:cd, edit={};
+for(const [k,val] of Object.entries(source)){if(val==="")continue;if(k==="color"){if(typeof val==="number"&&Number.isInteger(val)&&val>=0&&val<=16777215){edit[k]=val;continue;}if(!/^#?[0-9a-f]{6}$/i.test(val))return N.Alert.alert("Use a six digit hex color");edit[k]=parseInt(val.replace("#",""),16);}else if(["memberCount","premiumSubscriberCount","premiumTier","position"].includes(k)){const n=Number(val);if(!Number.isSafeInteger(n)||n<0||(k==="premiumTier"&&n>3))return N.Alert.alert("Invalid number: "+k);edit[k]=n;}else edit[k]=String(val);}
 if(mode==="guild")storage.guilds={...storage.guilds,[id]:edit};
+else if(mode==="member")storage.members={...storage.members,[id]:{...storage.members?.[id],[uid]:edit}};
 else if(mode==="role")storage.roles={...storage.roles,[id]:{...storage.roles?.[id],[rid]:edit}};
 else storage.channels={...storage.channels,[id]:{...storage.channels?.[id],[cid]:edit}};
 N.Alert.alert("Saved locally","Reopen the server or restart the app.");
 };
 const all=Object.values(guilds?.getGuilds?.()||{}).filter(g=>g?.id);
-return h(N.ScrollView,{style:{padding:12}},label("ServerEditor Advanced • LOCAL PREVIEW"),label("Choose server"),...all.map(g=>btn((g.id===id?"✓ ":"")+g.name,()=>setId(g.id))),label("Server ID"),h(N.TextInput,{value:id,onChangeText:setId,style:{color:"#eee",padding:10}}),btn("Server settings",()=>setMode("guild")),btn("Channel settings",()=>setMode("channel")),btn("Role settings",()=>setMode("role")),
-...(mode==="guild"?[["name","Name"],["description","Description"],["icon","Icon hash"],["banner","Banner hash"],["memberCount","Members"],["premiumSubscriberCount","Boosts"],["premiumTier","Boost level (0–3)"]].map(([k,t])=>field(draft,setDraft,k,t)):mode==="role"?[label("Choose role"),...Object.values(roles?.getRoles?.(id)||{}).filter(r=>r?.id).map(r=>btn(r.name,()=>setRid(r.id))),label("Role ID"),h(N.TextInput,{value:rid,onChangeText:setRid,style:{color:"#eee",padding:10}}),field(rd,setRd,"name","Role name"),field({...rd,color:typeof rd.color==="number"?rd.color.toString(16).padStart(6,"0"):rd.color},setRd,"color","Role color (hex)")]:[label("Choose channel"),...Object.values(channels?.getMutableGuildChannelsForGuild?.(id)||{}).filter(c=>c?.id&&c.guild_id===id).map(c=>btn(c.name,()=>setCid(c.id))),label("Channel ID (copy using developer mode)"),h(N.TextInput,{value:cid,onChangeText:setCid,style:{color:"#eee",padding:10}}),... [["name","Channel name"],["topic","Topic"],["position","Position"]].map(([k,t])=>field(cd,setCd,k,t))]),
-btn("Save local preview",save,!id),btn("Reset selected server",()=>{const a={...storage.guilds},b={...storage.channels};delete a[id];delete b[id];const r={...storage.roles};delete r[id];storage.roles=r;setRd({});storage.guilds=a;storage.channels=b;setDraft({});setCd({});},!id));
+return h(N.ScrollView,{style:{padding:12}},label("ServerEditor Advanced • LOCAL PREVIEW"),label("Choose server"),...all.map(g=>btn((g.id===id?"✓ ":"")+g.name,()=>setId(g.id))),label("Server ID"),h(N.TextInput,{value:id,onChangeText:setId,style:{color:"#eee",padding:10}}),btn("Server settings",()=>setMode("guild")),btn("Channel settings",()=>setMode("channel")),btn("Role settings",()=>setMode("role")),btn("Member settings",()=>setMode("member")),
+...(mode==="guild"?[["name","Name"],["description","Description"],["icon","Icon hash"],["banner","Banner hash"],["memberCount","Members"],["premiumSubscriberCount","Boosts"],["premiumTier","Boost level (0–3)"]].map(([k,t])=>field(draft,setDraft,k,t)):mode==="member"?[label("Member user ID"),h(N.TextInput,{value:uid,onChangeText:setUid,style:{color:"#eee",padding:10}}),field(md,setMd,"nick","Local nickname")]:mode==="role"?[label("Choose role"),...Object.values(roles?.getRoles?.(id)||{}).filter(r=>r?.id).map(r=>btn(r.name,()=>setRid(r.id))),label("Role ID"),h(N.TextInput,{value:rid,onChangeText:setRid,style:{color:"#eee",padding:10}}),field(rd,setRd,"name","Role name"),field({...rd,color:typeof rd.color==="number"?rd.color.toString(16).padStart(6,"0"):rd.color},setRd,"color","Role color (hex)")]:[label("Choose channel"),...Object.values(channels?.getMutableGuildChannelsForGuild?.(id)||{}).filter(c=>c?.id&&c.guild_id===id).map(c=>btn(c.name,()=>setCid(c.id))),label("Channel ID (copy using developer mode)"),h(N.TextInput,{value:cid,onChangeText:setCid,style:{color:"#eee",padding:10}}),... [["name","Channel name"],["topic","Topic"],["position","Position"]].map(([k,t])=>field(cd,setCd,k,t))]),
+btn("Save local preview",save,!id),btn("Reset selected server",()=>{const a={...storage.guilds},b={...storage.channels};delete a[id];delete b[id];const r={...storage.roles};delete r[id];storage.roles=r;setRd({});const m={...storage.members};delete m[id];storage.members=m;setMd({});storage.guilds=a;storage.channels=b;setDraft({});setCd({});},!id));
 }
 };
 })()
